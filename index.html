@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Train your own spam detector</title>
+<style>
+:root{--bg:#eef3f8;--card:#fff;--ink:#142033;--line:#c5d0de;--go:#1f5fd0;--bad:#b3261e;--ok:#18734a}
+@media(prefers-color-scheme:dark){:root{--bg:#101826;--card:#1a2537;--ink:#e8eef8;--line:#35445c;--go:#7fabff;--bad:#ff8a80;--ok:#6fd3a0;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Trebuchet MS",system-ui,sans-serif}
+main{max-width:36rem;margin:auto;padding:1rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:1rem;margin:1rem 0}
+h1{font-size:1.7rem;line-height:1.2}h2{font-size:1.15rem;margin-top:0}
+input{width:100%;box-sizing:border-box;padding:.6rem;font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+button{font:inherit;padding:.5rem .9rem;margin:.5rem .4rem 0 0;border:2px solid var(--go);border-radius:6px;background:none;color:var(--go);font-weight:bold}
+li{margin:.25rem 0}.spam{color:var(--bad)}.ham{color:var(--ok)}
+</style>
+</head>
+<body>
+<main>
+<h1>Train your own spam detector</h1>
+<p>A computer learns from examples you label. Teach it, test it, then find where it fails.</p>
+<section>
+<h2>1. Give it examples</h2>
+<input id="ex" placeholder="Type a message" aria-label="Example message">
+<button onclick="add('spam')">Label as spam</button><button onclick="add('ham')">Label as not spam</button>
+<p id="count"></p>
+<details><summary>See all examples</summary><ul id="list"></ul></details>
+</section>
+<section>
+<h2>2. Try a new message</h2>
+<input id="try" placeholder="e.g. You won a free phone" aria-label="Message to test">
+<button onclick="check()">Check message</button>
+<p id="out" aria-live="polite"></p>
+</section>
+<section>
+<h2>3. Test the model</h2>
+<p>These 8 messages are never used for training.</p>
+<button onclick="test()">Run test</button>
+<div id="score" aria-live="polite"></div>
+</section>
+<section>
+<h2>Think about it</h2>
+<ul><li>Why did it get some messages wrong?</li><li>Add 4 examples and test again. Did the score change?</li><li>What happens if most examples are spam?</li></ul>
+</section>
+</main>
+<script>
+const names={spam:"Spam",ham:"Not spam"};
+const data=[
+["Win a free phone now, click this link","spam"],["Congratulations you have won cash, claim today","spam"],["Urgent! Send your password to keep your account","spam"],["Free data for all, click here","spam"],["Double your money in one day, invest now","spam"],["Claim your prize before midnight","spam"],
+["Are you coming to class tomorrow","ham"],["Please send me the assignment","ham"],["Mum says dinner is ready","ham"],["Our match starts by four today","ham"],["Can you call me after school","ham"],["I left my book in your bag","ham"]];
+const tests=[["Click to claim your free prize","spam"],["Send money now to win","spam"],["Your account is blocked, verify today","spam"],["You are our lucky winner","spam"],["Did you finish the assignment","ham"],["Call me when you are free","ham"],["I will send the money for the book","ham"],["Class starts by nine tomorrow","ham"]];
+const words=t=>t.toLowerCase().match(/[a-z']+/g)||[];
+const $=id=>document.getElementById(id);
+// Naive Bayes: count words in each group, then compare
+function predict(text){
+ const c={spam:{},ham:{}},total={spam:0,ham:0},docs={spam:0,ham:0},vocab=new Set();
+ for(const[t,l]of data){docs[l]++;for(const w of words(t)){c[l][w]=(c[l][w]||0)+1;total[l]++;vocab.add(w)}}
+ const known=words(text).filter(w=>vocab.has(w)),clues=[];
+ let s=Math.log(docs.spam/docs.ham);
+ for(const w of known){const v=Math.log(((c.spam[w]||0)+1)/(total.spam+vocab.size))-Math.log(((c.ham[w]||0)+1)/(total.ham+vocab.size));s+=v;clues.push([w,v])}
+ const p=1/(1+Math.exp(-s));
+ return{label:p>.5?"spam":"ham",sure:Math.round(Math.max(p,1-p)*100),clues,known:known.length}
+}
+function item(text,cls){const li=document.createElement("li");li.textContent=text;li.className=cls||"";return li}
+function show(){
+ const n=data.filter(d=>d[1]=="spam").length;
+ $("count").textContent=`${n} spam and ${data.length-n} not spam examples.`;
+ $("list").replaceChildren(...data.map(([t,l])=>item(`${names[l]}: ${t}`,l)));
+}
+function add(l){const t=$("ex").value.trim();if(!words(t).length){$("count").textContent="Type a message first.";return}data.push([t,l]);$("ex").value="";show();$("out").textContent="";$("score").textContent=""}
+function check(){
+ const t=$("try").value.trim();if(!t){$("out").textContent="Type a message first.";return}
+ const r=predict(t),o=$("out");o.className=r.label;
+ const clues=r.clues.sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])).slice(0,3).map(([w,v])=>`“${w}” points to ${v>0?"spam":"not spam"}`).join(", ");
+ o.textContent=r.known?`${names[r.label]} (model score ${r.sure}%). Clues: ${clues}.`:"It has never seen any of these words, so it can only guess. Add more examples.";
+}
+function test(){
+ const res=tests.map(([t,l])=>({t,l,g:predict(t).label}));
+ const right=res.filter(r=>r.l==r.g).length;
+ const p=document.createElement("p");p.textContent=`${right} of ${res.length} correct.`;
+ const ul=document.createElement("ul");
+ ul.append(...res.map(r=>item(`${r.l==r.g?"✓":"✗"} ${r.t}: it said ${names[r.g].toLowerCase()}`,r.l==r.g?"ham":"spam")));
+ $("score").replaceChildren(p,ul);
+}
+show();
+</script>
+</body>
+</html>
